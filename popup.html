@@ -12,7 +12,8 @@
   </header>
 
   <section id="main">
-    <input id="search" type="search" placeholder="Search your videos…" autofocus>
+    <input id="search" type="search" placeholder="Search your videos and playlists…" autofocus>
+    <div class="chips" id="chips"><span data-f="all" class="on">All</span><span data-f="video">Videos</span><span data-f="playlist">Playlists</span></div>
     <ul id="list" class="vlist"></ul>
     <p id="emptyHint" class="hint" hidden>
       No videos yet. Open your <b>YouTube Studio → Content</b> page (or your channel's Videos tab)
@@ -22,7 +23,7 @@
     <details id="addBox">
       <summary>Add / import videos</summary>
       <div class="row">
-        <input id="addUrl" placeholder="Video URL or ID">
+        <input id="addUrl" placeholder="Video or playlist URL">
         <button id="addBtn">Add</button>
       </div>
       <input id="addTitle" placeholder="Title (optional — fetched automatically)">
@@ -30,7 +31,7 @@
         <button id="scanBtn" class="secondary">Import from this page</button>
         <button id="feedBtn" class="secondary" title="Latest 15 uploads from your channel's public feed">Fetch latest uploads</button>
       </div>
-      <p class="hint">Tip: in Studio's Content page, set <i>Rows per page</i> to 50 and import each page.</p>
+      <p class="hint">Import works on Studio → Content (videos) and Studio → Playlists, or your channel's Videos/Playlists tabs.<br>Tip: in Studio's Content page, set <i>Rows per page</i> to 50 and import each page.</p>
     </details>
     <p id="status" class="status"></p>
   </section>
@@ -47,7 +48,7 @@
     </div>
   </section>
 
-  <footer class="muted">Insert: <kbd id="shortcut">Alt+Shift+V</kbd> or type <kbd id="trig">;;</kbd> in a comment/description box, or right-click it.</footer>
+  <footer class="muted">In a comment/description box press <kbd id="shortcut">Ctrl+Shift+K</kbd>, type <kbd id="trig">;;</kbd>, or right-click it. Snippets live in <a href="#" id="openOptions2">settings</a>.</footer>
   <script src="common.js"></script>
   <script src="popup.js"></script>
 </body>

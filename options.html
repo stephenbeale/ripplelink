@@ -9,35 +9,48 @@
   <h1>RippleLink – Settings</h1>
 
   <h2>Link format</h2>
-  <label class="block" for="template">Template</label>
+  <label class="block" for="template">Template for each video / playlist link</label>
   <textarea id="template" rows="2"></textarea>
-  <p class="hint">Placeholders: <kbd>{title}</kbd> <kbd>{url}</kbd> <kbd>{id}</kbd>. Line breaks are kept. Examples: <code>▶ {title} – {url}</code>, or just <code>{url}</code>.</p>
+  <p class="hint">Placeholders: <kbd>{title}</kbd> <kbd>{url}</kbd> <kbd>{id}</kbd>. Examples: <code>▶ {title} – {url}</code>, or just <code>{url}</code>.</p>
   <div class="radio">
     <label><input type="radio" name="urlStyle" value="short"> youtu.be/ID</label>
     <label><input type="radio" name="urlStyle" value="long"> youtube.com/watch?v=ID</label>
   </div>
+
+  <h2>Related videos block</h2>
+  <p class="hint">Inserts a list of your videos that share words with the video you're editing or watching (your newest videos fill any gaps). Use it from the picker, or put <kbd>{related}</kbd> in a snippet.</p>
+  <label class="block" for="relatedHeader">Heading line (leave empty for none)</label>
+  <input id="relatedHeader" type="text">
+  <label class="block" for="relatedCount">Number of videos</label>
+  <input id="relatedCount" type="text" style="width:80px">
   <label class="block">Preview</label>
   <div id="preview" class="preview"></div>
 
   <h2>Opening the picker</h2>
-  <p>Keyboard shortcut: <kbd id="shortcut">Alt+Shift+V</kbd> — <a href="#" id="changeShortcut">change it</a>. You can also right-click a text box → <i>Insert link to my video…</i></p>
+  <p>Keyboard shortcut: <kbd id="shortcut">Ctrl+Shift+K</kbd> — <a href="#" id="changeShortcut">change it</a>. You can also right-click a text box.</p>
   <label><input type="checkbox" id="inlineTrigger"> Also open it when I type</label>
   <input id="triggerText" type="text" style="width:80px" maxlength="4">
-  <span class="hint">in a text box (the trigger text is replaced by the link).</span>
+  <span class="hint">in a text box (the trigger text is replaced).</span>
 
   <h2>Channel</h2>
   <label class="block" for="channelId">Channel ID (starts with UC…)</label>
   <input id="channelId" type="text" placeholder="UCxxxxxxxxxxxxxxxxxxxxxx">
-  <p class="hint">Used by <i>Fetch latest uploads</i>. Detected automatically when you open the popup on YouTube Studio.</p>
+  <p class="hint">Used for <kbd>{subscribe}</kbd> / <kbd>{channel}</kbd> in snippets and <i>Fetch latest uploads</i>. Detected automatically when you open the popup on YouTube Studio.</p>
 
-  <p><button id="save">Save</button> <span id="saved" class="status ok"></span></p>
+  <p><button id="save">Save settings</button> <span id="saved" class="status ok"></span></p>
 
-  <h2>Library (<span id="count">0</span> videos)</h2>
+  <h2>Snippets</h2>
+  <p class="hint">Reusable text you insert from the picker's <b>Snippets</b> tab. Placeholders:
+    <kbd>{related}</kbd> related videos block, <kbd>{subscribe}</kbd> subscribe link, <kbd>{channel}</kbd> channel link. Snippets save automatically.</p>
+  <div id="snippets"></div>
+  <button id="addSnippet" class="secondary">+ Add snippet</button>
+
+  <h2>Library (<span id="count">0</span> items)</h2>
   <div class="row">
     <button id="export" class="secondary">Export backup (.json)</button>
     <button id="importBtn" class="secondary">Restore from backup</button>
     <input id="importFile" type="file" accept=".json,application/json" hidden>
-    <button id="clear" class="danger">Remove all</button>
+    <button id="clear" class="danger">Remove all videos</button>
   </div>
   <p id="libStatus" class="status"></p>
 

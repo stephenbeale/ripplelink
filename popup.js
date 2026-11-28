@@ -1,19 +1,26 @@
 const M = globalThis.MVL;
 const $ = id => document.getElementById(id);
-let videos = [], settings = {}, tab = null, pending = [];
+let videos = [], settings = {}, tab = null, pending = [], filter = "all";
 
 function status(msg, kind = "") { const s = $("status"); s.textContent = msg; s.className = "status " + kind; }
+
+function pic(v) {
+  if (v.kind === "playlist") { const d = document.createElement("div"); d.className = "pic"; d.textContent = "☰"; return d; }
+  const img = document.createElement("img"); img.src = M.thumb(v); img.loading = "lazy"; img.alt = ""; return img;
+}
 
 function renderList() {
   const list = $("list");
   list.textContent = "";
   $("count").textContent = videos.length ? `(${videos.length})` : "";
   $("emptyHint").hidden = videos.length > 0;
-  for (const v of M.search(videos, $("search").value)) {
+  const pool = filter === "all" ? videos : videos.filter(v => v.kind === filter);
+  for (const v of M.search(pool, $("search").value)) {
     const li = document.createElement("li");
     li.title = "Click to copy link";
-    const img = document.createElement("img"); img.src = M.thumb(v.id); img.loading = "lazy"; img.alt = "";
+    const img = pic(v);
     const t = document.createElement("span"); t.className = "t"; t.textContent = v.title;
+    if (v.kind === "playlist") { const tag = document.createElement("span"); tag.className = "tag"; tag.textContent = "Playlist"; t.appendChild(tag); }
     const del = document.createElement("button"); del.className = "del"; del.textContent = "×"; del.title = "Remove";
     del.onclick = async e => {
       e.stopPropagation();
@@ -33,22 +40,22 @@ function renderList() {
 
 async function reload() { videos = await M.getVideos(); renderList(); }
 
-async function fetchTitle(id) {
-  const r = await fetch(`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent("https://www.youtube.com/watch?v=" + id)}`);
+async function fetchTitle(ref) {
+  const r = await fetch(`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(M.url(ref, "long"))}`);
   if (!r.ok) throw new Error("not found");
   return (await r.json()).title;
 }
 
 $("addBtn").onclick = async () => {
-  const id = M.parseId($("addUrl").value);
-  if (!id) return status("That doesn't look like a YouTube video URL or ID.", "err");
+  const ref = M.parseRef($("addUrl").value);
+  if (!ref) return status("That doesn't look like a YouTube video or playlist URL.", "err");
   let title = $("addTitle").value.trim();
   if (!title) {
     status("Fetching title…");
-    try { title = await fetchTitle(id); }
-    catch { return status("Couldn't fetch the title (private video?) — type one in the Title box.", "err"); }
+    try { title = await fetchTitle(ref); }
+    catch { return status("Couldn't fetch the title (private?) — type one in the Title box.", "err"); }
   }
-  const { added } = await M.mergeVideos([{ id, title }]);
+  const { added } = await M.mergeVideos([{ ...ref, title }]);
   $("addUrl").value = ""; $("addTitle").value = "";
   status(added ? `Added "${title}"` : `Updated "${title}"`, "ok");
   reload();
@@ -64,8 +71,9 @@ function showImport(found, label) {
   pending.forEach((v, i) => {
     const li = document.createElement("li");
     const cb = document.createElement("input"); cb.type = "checkbox"; cb.checked = v.isNew; cb.dataset.i = i;
-    const img = document.createElement("img"); img.src = M.thumb(v.id); img.alt = "";
-    const t = document.createElement("span"); t.className = "t"; t.textContent = v.title + (v.isNew ? "" : "  (saved)");
+    const img = pic(v);
+    const t = document.createElement("span"); t.className = "t";
+    t.textContent = v.title + (v.kind === "playlist" ? "  [playlist]" : "") + (v.isNew ? "" : "  (saved)");
     li.append(cb, img, t);
     li.onclick = e => { if (e.target !== cb) cb.checked = !cb.checked; };
     ul.appendChild(li);
@@ -96,7 +104,7 @@ $("scanBtn").onclick = async () => {
     await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["common.js", "content.js"] });
     res = await ask();
   }
-  if (!res?.videos?.length) return status("No videos found on this page. Try Studio → Content.", "err");
+  if (!res?.videos?.length) return status("No videos or playlists found on this page. Try Studio → Content.", "err");
   showImport(res.videos, "This page");
 };
 
@@ -111,6 +119,7 @@ $("feedBtn").onclick = async () => {
     if (!r.ok) throw new Error(r.status);
     const xml = new DOMParser().parseFromString(await r.text(), "application/xml");
     const found = [...xml.getElementsByTagName("entry")].map(e => ({
+      kind: "video",
       id: e.getElementsByTagName("yt:videoId")[0]?.textContent,
       title: e.getElementsByTagName("title")[0]?.textContent,
       published: Date.parse(e.getElementsByTagName("published")[0]?.textContent || "") || 0
@@ -122,7 +131,12 @@ $("feedBtn").onclick = async () => {
 };
 
 $("search").oninput = renderList;
-$("openOptions").onclick = e => { e.preventDefault(); chrome.runtime.openOptionsPage(); };
+$("openOptions").onclick = $("openOptions2").onclick = e => { e.preventDefault(); chrome.runtime.openOptionsPage(); };
+$("chips").querySelectorAll("span").forEach(c => c.onclick = () => {
+  filter = c.dataset.f;
+  $("chips").querySelectorAll("span").forEach(x => x.classList.toggle("on", x === c));
+  renderList();
+});
 
 (async () => {
   settings = await M.getSettings();
@@ -135,12 +149,12 @@ $("openOptions").onclick = e => { e.preventDefault(); chrome.runtime.openOptions
     chrome.storage.sync.set({ channelId: ch[1] });
   }
   // Prefill the add box when looking at a single video.
-  const curId = M.parseId(tab?.url || "");
-  if (curId) $("addUrl").value = curId;
+  const cur = M.parseRef(tab?.url || "");
+  if (cur) $("addUrl").value = M.url(cur, "long");
 
   const cmds = await chrome.commands.getAll();
   const sc = cmds.find(c => c.name === "open-picker")?.shortcut;
-  $("shortcut").textContent = sc || "Alt+Shift+V";
+  $("shortcut").textContent = sc || "Ctrl+Shift+K";
   $("trig").textContent = settings.inlineTrigger ? settings.triggerText : "—";
   await reload();
 })();
