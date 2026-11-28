@@ -1,3 +1,4 @@
+importScripts("common.js");
 const PATTERNS = ["https://www.youtube.com/*", "https://studio.youtube.com/*"];
 
 chrome.runtime.onInstalled.addListener(async ({ reason }) => {
@@ -29,4 +30,13 @@ chrome.commands.onCommand.addListener(async (command, tab) => {
   if (command !== "open-picker") return;
   tab = tab || (await chrome.tabs.query({ active: true, currentWindow: true }))[0];
   if (tab?.id != null) chrome.tabs.sendMessage(tab.id, { type: "open-picker" }).catch(() => {});
+});
+
+// The picker asks for this when the library is empty (content scripts can't fetch youtube.com from Studio).
+chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
+  if (msg.type !== "fetch-feed") return;
+  MVL.fetchFeed(msg.channelId)
+    .then(list => MVL.mergeVideos(list))
+    .then(r => reply(r), e => reply({ error: String(e) }));
+  return true;
 });

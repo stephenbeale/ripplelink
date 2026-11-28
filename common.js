@@ -91,6 +91,21 @@ globalThis.MVL = globalThis.MVL || {
     return r.sort((a, b) => (b.lastUsed || 0) - (a.lastUsed || 0) || this.newest(a, b));
   },
 
+  // Latest ~15 public uploads from the channel's RSS feed.
+  async fetchFeed(channelId) {
+    const r = await fetch(`https://www.youtube.com/feeds/videos.xml?channel_id=${encodeURIComponent(channelId)}`);
+    if (!r.ok) throw new Error("feed " + r.status);
+    const xml = await r.text();
+    const dec = s => (s || "").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">")
+      .replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(n));
+    return [...xml.matchAll(/<entry>([\s\S]*?)<\/entry>/g)].map(([, e]) => ({
+      kind: "video",
+      id: (e.match(/<yt:videoId>([^<]+)</) || [])[1],
+      title: dec((e.match(/<title>([^<]*)</) || [])[1]),
+      published: Date.parse((e.match(/<published>([^<]+)</) || [])[1] || "") || 0
+    })).filter(v => v.id);
+  },
+
   // ---------- related videos ----------
   STOP: new Set("the and for with you your this that from are was how what why when who our out not but all can get has have will just into about more best new video videos part episode ep official full".split(" ")),
 

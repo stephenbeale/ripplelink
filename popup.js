@@ -115,15 +115,7 @@ $("feedBtn").onclick = async () => {
   }
   status("Fetching…");
   try {
-    const r = await fetch(`https://www.youtube.com/feeds/videos.xml?channel_id=${encodeURIComponent(settings.channelId)}`);
-    if (!r.ok) throw new Error(r.status);
-    const xml = new DOMParser().parseFromString(await r.text(), "application/xml");
-    const found = [...xml.getElementsByTagName("entry")].map(e => ({
-      kind: "video",
-      id: e.getElementsByTagName("yt:videoId")[0]?.textContent,
-      title: e.getElementsByTagName("title")[0]?.textContent,
-      published: Date.parse(e.getElementsByTagName("published")[0]?.textContent || "") || 0
-    })).filter(v => v.id);
+    const found = await M.fetchFeed(settings.channelId);
     status("");
     if (!found.length) return status("The feed had no videos.", "err");
     showImport(found, "Latest uploads");

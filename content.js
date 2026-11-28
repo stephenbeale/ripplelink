@@ -98,6 +98,32 @@
     return { id: ref.id, title };
   }
 
+  // Channel ID from the page (Studio URL or any /channel/UC… link, e.g. Studio's "Your channel").
+  function detectChannelId() {
+    const m = location.href.match(/\/channel\/(UC[\w-]{22})/);
+    if (m) return m[1];
+    for (const a of deepAll('a[href*="/channel/UC"]')) {
+      const x = a.href.match(/\/channel\/(UC[\w-]{22})/);
+      if (x) return x[1];
+    }
+    return "";
+  }
+
+  // Empty library: pull the latest uploads from the channel feed, then refresh the picker.
+  async function autoFill() {
+    const id = settings.channelId || detectChannelId();
+    if (!id) return;
+    if (id !== settings.channelId) chrome.storage.sync.set({ channelId: id });
+    P.loading = true; render();
+    const res = await chrome.runtime.sendMessage({ type: "fetch-feed", channelId: id }).catch(e => ({ error: String(e) }));
+    if (!P) return;
+    P.loading = false;
+    P.videos = await M.getVideos();
+    if (P.videos.length) P.current = currentVideo(P.videos);
+    P.note = res?.error ? "Couldn't fetch your uploads automatically." : "";
+    render(); position();
+  }
+
   // ---------- toast ----------
   function toast(msg) {
     const host = document.createElement("div");
@@ -167,6 +193,7 @@
     render();
     position();
     el.addEventListener("blur", onBlur, true);
+    if (!videos.length) autoFill();
   }
 
   function setFilter(f) { P.filter = f; P.sel = 0; render(); }
@@ -210,7 +237,10 @@
     if (!P.results.length) {
       const d = document.createElement("div");
       d.className = "empty";
-      d.textContent = P.query ? "No matches." : EMPTY[P.filter];
+      d.textContent = P.loading ? "Your library is empty – fetching your latest uploads…"
+        : !P.videos.length && P.filter !== "snippet"
+          ? `${P.note ? P.note + " " : ""}Your RippleLink library is empty. Click the RippleLink toolbar icon → Add / import videos → Import from this page (on Studio → Content).`
+          : P.query ? "No matches." : EMPTY[P.filter];
       list.appendChild(d);
       return;
     }
