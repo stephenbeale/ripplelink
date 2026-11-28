@@ -108,19 +108,23 @@ $("scanBtn").onclick = async () => {
   showImport(res.videos, "This page");
 };
 
-$("feedBtn").onclick = async () => {
+async function syncNow(force) {
   if (!settings.channelId) {
-    status("Set your channel ID in Settings (or open YouTube Studio once and it'll be detected).", "err");
+    if (force) status("Open YouTube Studio once so RippleLink can find your channel.", "err");
     return;
   }
-  status("Fetching…");
-  try {
-    const found = await M.fetchFeed(settings.channelId);
-    status("");
-    if (!found.length) return status("The feed had no videos.", "err");
-    showImport(found, "Latest uploads");
-  } catch (e) { status("Couldn't fetch the channel feed. Check the channel ID in Settings.", "err"); }
-};
+  status("Syncing your channel…");
+  const res = await chrome.runtime.sendMessage({ type: "sync-channel", channelId: settings.channelId, force });
+  if (res?.skipped) { status(""); return; }
+  if (res?.error || !res?.total) return status("Couldn't read your channel's videos. Try again shortly.", "err");
+  status(`Synced ${res.total} items (${res.added} new).`, "ok");
+  await reload(); showSyncInfo();
+}
+async function showSyncInfo() {
+  const { lastSync } = await chrome.storage.local.get("lastSync");
+  $("syncInfo").textContent = lastSync ? `Last synced ${new Date(lastSync.at).toLocaleString()} – ${lastSync.total} items found.` : "";
+}
+$("feedBtn").onclick = () => syncNow(true);
 
 $("search").oninput = renderList;
 $("openOptions").onclick = $("openOptions2").onclick = e => { e.preventDefault(); chrome.runtime.openOptionsPage(); };
@@ -149,4 +153,6 @@ $("chips").querySelectorAll("span").forEach(c => c.onclick = () => {
   $("shortcut").textContent = sc || "Ctrl+Shift+K";
   $("trig").textContent = settings.inlineTrigger ? settings.triggerText : "—";
   await reload();
+  showSyncInfo();
+  syncNow(videos.length === 0);
 })();

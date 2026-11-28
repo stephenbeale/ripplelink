@@ -100,28 +100,40 @@
 
   // Channel ID from the page (Studio URL or any /channel/UC… link, e.g. Studio's "Your channel").
   function detectChannelId() {
+    if (location.hostname !== "studio.youtube.com") return "";
     const m = location.href.match(/\/channel\/(UC[\w-]{22})/);
     if (m) return m[1];
     for (const a of deepAll('a[href*="/channel/UC"]')) {
-      const x = a.href.match(/\/channel\/(UC[\w-]{22})/);
+      // Only Studio's own nav links (studio.youtube.com/channel/<yours>/...), never links to other channels.
+      const x = a.href.match(/^https:\/\/studio\.youtube\.com\/channel\/(UC[\w-]{22})/);
       if (x) return x[1];
     }
     return "";
   }
 
-  // Empty library: pull the latest uploads from the channel feed, then refresh the picker.
+  // Remember the logged-in channel and keep the library synced (at most once a day).
+  async function ensureSynced(force = false) {
+    const id = detectChannelId() || settings.channelId;
+    if (!id) return { error: "no-channel" };
+    if (id !== settings.channelId) { settings.channelId = id; chrome.storage.sync.set({ channelId: id }); }
+    return chrome.runtime.sendMessage({ type: "sync-channel", channelId: id, force }).catch(e => ({ error: String(e) }));
+  }
+
+  // Picker opened with an empty library: sync now and refresh when done.
   async function autoFill() {
-    const id = settings.channelId || detectChannelId();
-    if (!id) return;
-    if (id !== settings.channelId) chrome.storage.sync.set({ channelId: id });
     P.loading = true; render();
-    const res = await chrome.runtime.sendMessage({ type: "fetch-feed", channelId: id }).catch(e => ({ error: String(e) }));
+    const res = await ensureSynced(true);
     if (!P) return;
     P.loading = false;
     P.videos = await M.getVideos();
     if (P.videos.length) P.current = currentVideo(P.videos);
-    P.note = res?.error ? "Couldn't fetch your uploads automatically." : "";
+    P.note = res?.error === "no-channel" ? "no-channel" : res?.error ? "failed" : "";
     render(); position();
+  }
+
+  // On Studio, sync quietly in the background shortly after the page loads.
+  if (location.hostname === "studio.youtube.com" && window === window.top) {
+    setTimeout(() => ensureSynced(false), 4000);
   }
 
   // ---------- toast ----------
@@ -237,9 +249,11 @@
     if (!P.results.length) {
       const d = document.createElement("div");
       d.className = "empty";
-      d.textContent = P.loading ? "Your library is empty – fetching your latest uploads…"
+      d.textContent = P.loading ? "Syncing your channel… (first time only, a few seconds)"
         : !P.videos.length && P.filter !== "snippet"
-          ? `${P.note ? P.note + " " : ""}Your RippleLink library is empty. Click the RippleLink toolbar icon → Add / import videos → Import from this page (on Studio → Content).`
+          ? (P.note === "no-channel"
+              ? "Open YouTube Studio once so RippleLink can find your channel – it then syncs your videos automatically."
+              : "Couldn't load your channel's videos. Try again in a moment, or use the RippleLink toolbar icon → Sync my channel.")
           : P.query ? "No matches." : EMPTY[P.filter];
       list.appendChild(d);
       return;

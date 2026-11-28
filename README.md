@@ -8,10 +8,11 @@ Easily add links to your videos in descriptions and replies to other comments fo
 3. Click **Load unpacked** and choose the `ripplelink` folder.
 4. Pin the extension's icon to the toolbar.
 
-## Build your library
-- **Studio:** open YouTube Studio, then **Content** (for videos) or **Playlists**. Click the RippleLink icon, then **Add / import videos**, then **Import from this page**. Tick the items you want and click **Add selected**. Set *Rows per page* to 50 and import each page. Your channel's Videos and Playlists tabs on youtube.com work too.
-- **Latest uploads:** **Fetch latest uploads** adds your 15 most recent public videos. Your channel ID is picked up automatically the first time you open the popup on Studio.
-- **One item:** paste a video or playlist URL. The title is fetched for you.
+## Your library syncs itself
+Open **YouTube Studio** once. RippleLink reads your channel from Studio and syncs all your public **videos, Shorts, live streams and playlists**. After that it refreshes automatically once a day. You can also click the toolbar icon → **Sync my channel** at any time.
+
+- **Unlisted videos** aren't on your public channel pages. Add them from Studio → Content with toolbar icon → **Add / import videos** → **Import from this page**.
+- **One-off items:** paste a video or playlist URL into the popup.
 
 ## Insert something
 Click into any comment, reply or description box, then do one of these:

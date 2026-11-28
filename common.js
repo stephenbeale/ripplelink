@@ -106,6 +106,126 @@ globalThis.MVL = globalThis.MVL || {
     })).filter(v => v.id);
   },
 
+  // ---------- full channel sync ----------
+  // Reads the channel's public Videos / Shorts / Live / Playlists tabs (the same data
+  // youtube.com shows) and follows "load more" continuations. Works in the service worker.
+
+  // Pull a JSON object assigned to `name` in a page's inline <script>.
+  extractJson(html, name) {
+    const at = html.search(new RegExp(`(?:var\\s+${name}|window\\[["']${name}["']\\])\\s*=\\s*\\{`));
+    if (at < 0) return null;
+    let i = html.indexOf("{", at), depth = 0, inStr = false, esc = false;
+    const start = i;
+    for (; i < html.length; i++) {
+      const c = html[i];
+      if (inStr) { if (esc) esc = false; else if (c === "\\") esc = true; else if (c === '"') inStr = false; }
+      else if (c === '"') inStr = true;
+      else if (c === "{") depth++;
+      else if (c === "}" && --depth === 0) break;
+    }
+    try { return JSON.parse(html.slice(start, i + 1)); } catch { return null; }
+  },
+
+  text(t) {
+    if (!t) return "";
+    if (typeof t === "string") return t;
+    return t.simpleText || t.content || (t.runs || []).map(r => r.text).join("") || "";
+  },
+
+  // Walk any YouTube JSON, collecting items of `kind` into `out`; returns the next-page token.
+  walkYt(node, out, kind) {
+    let token = null;
+    const visit = (n) => {
+      if (!n || typeof n !== "object") return;
+      if (Array.isArray(n)) { n.forEach(visit); return; }
+      for (const [k, v] of Object.entries(n)) {
+        if (!v || typeof v !== "object") continue;
+        if (kind === "video") {
+          if ((k === "videoRenderer" || k === "gridVideoRenderer") && v.videoId) {
+            out.set(v.videoId, { kind, id: v.videoId, title: this.text(v.title) });
+            continue;
+          }
+          if (k === "reelItemRenderer" && v.videoId) {
+            out.set(v.videoId, { kind, id: v.videoId, title: this.text(v.headline) });
+            continue;
+          }
+          if (k === "shortsLockupViewModel") {
+            const id = v.onTap?.innertubeCommand?.reelWatchEndpoint?.videoId;
+            if (id) out.set(id, { kind, id, title: this.text(v.overlayMetadata?.primaryText) || this.text(v.accessibilityText) });
+            continue;
+          }
+        }
+        if (kind === "playlist" && (k === "gridPlaylistRenderer" || k === "playlistRenderer") && v.playlistId) {
+          out.set(v.playlistId, { kind, id: v.playlistId, title: this.text(v.title) });
+          continue;
+        }
+        if (k === "lockupViewModel" && v.contentId) {
+          const isList = /PLAYLIST/.test(v.contentType || "");
+          if (isList === (kind === "playlist")) {
+            out.set(v.contentId, { kind, id: v.contentId,
+              title: this.text(v.metadata?.lockupMetadataViewModel?.title) });
+          }
+          continue;
+        }
+        if (k === "continuationItemRenderer") {
+          const find = (x) => {
+            if (!x || typeof x !== "object" || token) return;
+            if (x.continuationCommand?.token) { token = x.continuationCommand.token; return; }
+            Object.values(x).forEach(find);
+          };
+          find(v);
+          continue;
+        }
+        visit(v);
+      }
+    };
+    visit(node);
+    return token;
+  },
+
+  async scrapeTab(url, kind) {
+    const r = await fetch(url, { credentials: "include", headers: { "Accept-Language": "en" } });
+    if (!r.ok) return [];
+    const html = await r.text();
+    const data = this.extractJson(html, "ytInitialData");
+    if (!data) return [];
+    const key = (html.match(/"INNERTUBE_API_KEY":"([^"]+)"/) || [])[1];
+    const ver = (html.match(/"INNERTUBE_CLIENT_VERSION":"([^"]+)"/) || [])[1] || "2.20250101.00.00";
+    const items = new Map();
+    let token = this.walkYt(data, items, kind);
+    for (let page = 0; token && page < 60; page++) {
+      const res = await fetch(`https://www.youtube.com/youtubei/v1/browse?prettyPrint=false${key ? "&key=" + key : ""}`, {
+        method: "POST", credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ context: { client: { clientName: "WEB", clientVersion: ver, hl: "en" } }, continuation: token })
+      });
+      if (!res.ok) break;
+      token = this.walkYt(await res.json(), items, kind);
+    }
+    return [...items.values()].filter(v => v.title);
+  },
+
+  // Sync everything public on the channel into the library. Returns {added, updated, total}.
+  async syncChannel(channelId) {
+    const base = `https://www.youtube.com/channel/${channelId}`;
+    const found = [];
+    for (const [tab, kind] of [["videos", "video"], ["shorts", "video"], ["streams", "video"], ["playlists", "playlist"]]) {
+      try { found.push(...await this.scrapeTab(`${base}/${tab}`, kind)); } catch (e) { /* tab missing or blocked */ }
+    }
+    if (!found.length) {
+      // Fall back to the RSS feed (latest 15) if the channel pages couldn't be read.
+      try { found.push(...await this.fetchFeed(channelId)); } catch (e) { /* ignore */ }
+    }
+    const res = await this.mergeVideos(found);
+    await chrome.storage.local.set({ lastSync: { channelId, at: Date.now(), total: found.length } });
+    return { ...res, total: found.length };
+  },
+
+  async needsSync(channelId) {
+    const { lastSync } = await chrome.storage.local.get("lastSync");
+    return !lastSync || lastSync.channelId !== channelId || Date.now() - lastSync.at > 24 * 3600 * 1000;
+  },
+
   // ---------- related videos ----------
   STOP: new Set("the and for with you your this that from are was how what why when who our out not but all can get has have will just into about more best new video videos part episode ep official full".split(" ")),
 

@@ -16,8 +16,8 @@
     <div class="chips" id="chips"><span data-f="all" class="on">All</span><span data-f="video">Videos</span><span data-f="playlist">Playlists</span></div>
     <ul id="list" class="vlist"></ul>
     <p id="emptyHint" class="hint" hidden>
-      No videos yet. Open your <b>YouTube Studio → Content</b> page (or your channel's Videos tab)
-      and click <b>Import from this page</b> below.
+      No videos yet. Open <b>YouTube Studio</b> once and RippleLink finds your channel and syncs your videos automatically.
+      Unlisted videos: use <b>Import from this page</b> on Studio → Content.
     </p>
 
     <details id="addBox">
@@ -29,9 +29,10 @@
       <input id="addTitle" placeholder="Title (optional — fetched automatically)">
       <div class="row">
         <button id="scanBtn" class="secondary">Import from this page</button>
-        <button id="feedBtn" class="secondary" title="Latest 15 uploads from your channel's public feed">Fetch latest uploads</button>
+        <button id="feedBtn" class="secondary" title="Sync all public videos, Shorts, streams and playlists from your channel">Sync my channel</button>
       </div>
-      <p class="hint">Import works on Studio → Content (videos) and Studio → Playlists, or your channel's Videos/Playlists tabs.<br>Tip: in Studio's Content page, set <i>Rows per page</i> to 50 and import each page.</p>
+      <p class="hint" id="syncInfo"></p>
+      <p class="hint">Your channel syncs automatically (daily). <i>Import from this page</i> is for unlisted videos — it works on Studio → Content (videos) and Studio → Playlists, or your channel's Videos/Playlists tabs.<br>Tip: in Studio's Content page, set <i>Rows per page</i> to 50 and import each page.</p>
     </details>
     <p id="status" class="status"></p>
   </section>
