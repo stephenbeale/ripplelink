@@ -183,7 +183,7 @@ globalThis.MVL = globalThis.MVL || {
           }
           continue;
         }
-        if (k === "continuationItemRenderer") {
+        if (k === "continuationItemRenderer" || k === "continuationItemViewModel") {
           const find = (x) => {
             if (!x || typeof x !== "object" || token) return;
             if (x.continuationCommand?.token) { token = x.continuationCommand.token; return; }
@@ -226,39 +226,51 @@ globalThis.MVL = globalThis.MVL || {
     return { items: list, note: String(list.length) };
   },
 
-  SYNC_TABS: [["videos", "video", "Videos"], ["shorts", "video", "Shorts"], ["streams", "video", "Live"], ["playlists", "playlist", "Playlists"]],
+  // Where to read from: the channel's Uploads playlist (UU…; every upload incl. Shorts & live,
+  // 100 per page), then the Playlists tab. Channel tabs are a fallback if Uploads gives nothing.
+  syncSources(channelId) {
+    const base = `https://www.youtube.com/channel/${channelId}`;
+    return {
+      main: [[`https://www.youtube.com/playlist?list=UU${channelId.slice(2)}`, "video", "Uploads"],
+             [`${base}/playlists`, "playlist", "Playlists"]],
+      fallback: [[`${base}/videos`, "video", "Videos"], [`${base}/shorts`, "video", "Shorts"], [`${base}/streams`, "video", "Live"]]
+    };
+  },
 
   // Sync everything public on the channel into the library.
   // onProgress({step, steps, label, found}) is called as it goes.
   // Returns {added, updated, total, summary} or {error, summary}.
   async syncChannel(channelId, onProgress = () => {}) {
-    const base = `https://www.youtube.com/channel/${channelId}`;
-    const attempt = async (credentials) => {
-      const found = [], summary = [];
-      for (const [i, [tab, kind, label]] of this.SYNC_TABS.entries()) {
-        onProgress({ step: i, steps: this.SYNC_TABS.length, label, found: found.length });
+    const { main, fallback } = this.syncSources(channelId);
+    const attempt = async (sources, credentials, found, summary) => {
+      for (const [i, [url, kind, label]] of sources.entries()) {
+        onProgress({ step: i, steps: sources.length, label, found: found.length });
         try {
-          const { items, note } = await this.scrapeTab(`${base}/${tab}`, kind, credentials,
-            n => onProgress({ step: i, steps: this.SYNC_TABS.length, label, found: found.length + n }));
+          const { items, note } = await this.scrapeTab(url, kind, credentials,
+            n => onProgress({ step: i, steps: sources.length, label, found: found.length + n }));
           found.push(...items);
           summary.push(`${label} ${note}`);
         } catch (e) { summary.push(`${label} error: ${e.message || e}`); }
       }
-      return { found, summary };
     };
-    let { found, summary } = await attempt("include");
-    if (!found.length) {
-      // Some browsers/cookie setups (e.g. Brave) return a different page when logged in – retry anonymously.
-      onProgress({ step: 0, steps: this.SYNC_TABS.length, label: "Retrying", found: 0 });
-      const second = await attempt("omit");
-      found = second.found;
-      summary = summary.concat(["(retry without cookies)"], second.summary);
+    const vids = () => found.filter(v => v.kind !== "playlist").length;
+    let found = [], summary = [];
+    await attempt(main, "include", found, summary);
+    if (!vids()) {
+      // Logged-in pages can differ (e.g. Brave) – retry anonymously.
+      summary.push("(retry without cookies)");
+      found = found.filter(v => v.kind === "playlist");
+      await attempt(main.slice(0, 1), "omit", found, summary);
     }
-    if (!found.length) {
-      try { found = await this.fetchFeed(channelId); summary.push(`RSS feed ${found.length}`); }
+    if (!vids()) {
+      summary.push("(channel tabs)");
+      await attempt(fallback, "omit", found, summary);
+    }
+    if (!vids()) {
+      try { const f = await this.fetchFeed(channelId); found.push(...f); summary.push(`RSS feed ${f.length}`); }
       catch (e) { summary.push(`RSS feed error: ${e.message || e}`); }
     }
-    onProgress({ step: this.SYNC_TABS.length, steps: this.SYNC_TABS.length, label: "Done", found: found.length });
+    onProgress({ step: 1, steps: 1, label: "Done", found: found.length });
     const summaryText = summary.join(" · ");
     if (!found.length) return { error: "Found no videos", summary: summaryText };
     const res = await this.mergeVideos(found);
