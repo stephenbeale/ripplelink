@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "RippleLink",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Amplify your channel: quickly insert links to your own YouTube videos into comments and descriptions (YouTube Studio & YouTube).",
   "permissions": [
     "storage",

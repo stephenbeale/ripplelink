@@ -108,21 +108,36 @@ $("scanBtn").onclick = async () => {
   showImport(res.videos, "This page");
 };
 
+function showProgress(st) {
+  const on = !!st?.running;
+  $("progress").hidden = !on;
+  if (!on) return;
+  const pct = st.steps ? Math.round(100 * Math.min(1, (st.step + 0.5) / st.steps)) : 5;
+  $("progressFill").style.width = pct + "%";
+  $("progressText").textContent = `Syncing ${st.label || ""}… ${st.found || 0} found`;
+}
+chrome.storage.onChanged.addListener((c, area) => { if (area === "local" && c.syncState) showProgress(c.syncState.newValue); });
+
 async function syncNow(force) {
   if (!settings.channelId) {
     if (force) status("Open YouTube Studio once so RippleLink can find your channel.", "err");
     return;
   }
-  status("Syncing your channel…");
+  status("");
+  showProgress({ running: true, label: "", found: 0 });
   const res = await chrome.runtime.sendMessage({ type: "sync-channel", channelId: settings.channelId, force });
-  if (res?.skipped) { status(""); return; }
-  if (res?.error || !res?.total) return status("Couldn't read your channel's videos. Try again shortly.", "err");
+  showProgress(null);
+  if (res?.skipped) return;
+  if (res?.error || !res?.total) {
+    return status(`Sync found no videos for ${settings.channelId}. Details: ${res?.summary || res?.error || "no response"}`, "err");
+  }
   status(`Synced ${res.total} items (${res.added} new).`, "ok");
   await reload(); showSyncInfo();
 }
 async function showSyncInfo() {
   const { lastSync } = await chrome.storage.local.get("lastSync");
-  $("syncInfo").textContent = lastSync ? `Last synced ${new Date(lastSync.at).toLocaleString()} – ${lastSync.total} items found.` : "";
+  $("syncInfo").textContent = (settings.channelId ? `Channel ${settings.channelId}. ` : "") +
+    (lastSync ? `Last synced ${new Date(lastSync.at).toLocaleString()}: ${lastSync.summary || lastSync.total + " items"}` : "");
 }
 $("feedBtn").onclick = () => syncNow(true);
 

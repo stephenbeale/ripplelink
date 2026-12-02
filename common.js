@@ -110,20 +110,36 @@ globalThis.MVL = globalThis.MVL || {
   // Reads the channel's public Videos / Shorts / Live / Playlists tabs (the same data
   // youtube.com shows) and follows "load more" continuations. Works in the service worker.
 
-  // Pull a JSON object assigned to `name` in a page's inline <script>.
+  // Pull the JSON assigned to `name` in a page's inline <script>. YouTube serves it either as an
+  // object literal (var ytInitialData = {...}) or as an escaped string (var ytInitialData = '\x7b...').
   extractJson(html, name) {
-    const at = html.search(new RegExp(`(?:var\\s+${name}|window\\[["']${name}["']\\])\\s*=\\s*\\{`));
-    if (at < 0) return null;
-    let i = html.indexOf("{", at), depth = 0, inStr = false, esc = false;
-    const start = i;
-    for (; i < html.length; i++) {
-      const c = html[i];
-      if (inStr) { if (esc) esc = false; else if (c === "\\") esc = true; else if (c === '"') inStr = false; }
-      else if (c === '"') inStr = true;
-      else if (c === "{") depth++;
-      else if (c === "}" && --depth === 0) break;
+    const re = new RegExp(`(?:var\\s+${name}|window\\[["']${name}["']\\]|\\b${name})\\s*=\\s*(['"{])`, "g");
+    let m;
+    while ((m = re.exec(html))) {
+      const start = m.index + m[0].length - 1;
+      try {
+        if (m[1] === "{") {
+          let depth = 0, inStr = false, esc = false, i = start;
+          for (; i < html.length; i++) {
+            const c = html[i];
+            if (inStr) { if (esc) esc = false; else if (c === "\\") esc = true; else if (c === '"') inStr = false; }
+            else if (c === '"') inStr = true;
+            else if (c === "{") depth++;
+            else if (c === "}" && --depth === 0) break;
+          }
+          return JSON.parse(html.slice(start, i + 1));
+        }
+        // String form: find the closing quote, then undo JS escapes.
+        const q = m[1];
+        let i = start + 1;
+        for (; i < html.length; i++) { if (html[i] === "\\") i++; else if (html[i] === q) break; }
+        const raw = html.slice(start + 1, i).replace(/\\(x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|.)/g, (_, e) =>
+          e[0] === "x" || e[0] === "u" ? String.fromCharCode(parseInt(e.slice(1), 16))
+            : ({ n: "\n", r: "\r", t: "\t", b: "\b", f: "\f" }[e] ?? e));
+        return JSON.parse(raw);
+      } catch { /* try the next match */ }
     }
-    try { return JSON.parse(html.slice(start, i + 1)); } catch { return null; }
+    return null;
   },
 
   text(t) {
@@ -183,47 +199,76 @@ globalThis.MVL = globalThis.MVL || {
     return token;
   },
 
-  async scrapeTab(url, kind) {
-    const r = await fetch(url, { credentials: "include", headers: { "Accept-Language": "en" } });
-    if (!r.ok) return [];
+  // Scrape one channel tab. Returns {items, note}; note explains what happened (for diagnostics).
+  async scrapeTab(url, kind, credentials, onPage) {
+    const r = await fetch(url, { credentials, headers: { "Accept-Language": "en" } });
+    if (!r.ok) return { items: [], note: `HTTP ${r.status}` };
+    if (!/^https:\/\/www\.youtube\.com\//.test(r.url)) return { items: [], note: `redirected to ${new URL(r.url).hostname}` };
     const html = await r.text();
     const data = this.extractJson(html, "ytInitialData");
-    if (!data) return [];
+    if (!data) return { items: [], note: `no page data (${html.length} bytes)` };
     const key = (html.match(/"INNERTUBE_API_KEY":"([^"]+)"/) || [])[1];
     const ver = (html.match(/"INNERTUBE_CLIENT_VERSION":"([^"]+)"/) || [])[1] || "2.20250101.00.00";
     const items = new Map();
     let token = this.walkYt(data, items, kind);
+    onPage?.(items.size);
     for (let page = 0; token && page < 60; page++) {
       const res = await fetch(`https://www.youtube.com/youtubei/v1/browse?prettyPrint=false${key ? "&key=" + key : ""}`, {
-        method: "POST", credentials: "include",
-        headers: { "Content-Type": "application/json" },
+        method: "POST", credentials,
+        headers: { "Content-Type": "application/json", "X-YouTube-Client-Name": "1", "X-YouTube-Client-Version": ver },
         body: JSON.stringify({ context: { client: { clientName: "WEB", clientVersion: ver, hl: "en" } }, continuation: token })
       });
       if (!res.ok) break;
       token = this.walkYt(await res.json(), items, kind);
+      onPage?.(items.size);
     }
-    return [...items.values()].filter(v => v.title);
+    const list = [...items.values()].filter(v => v.title);
+    return { items: list, note: String(list.length) };
   },
 
-  // Sync everything public on the channel into the library. Returns {added, updated, total}.
-  async syncChannel(channelId) {
+  SYNC_TABS: [["videos", "video", "Videos"], ["shorts", "video", "Shorts"], ["streams", "video", "Live"], ["playlists", "playlist", "Playlists"]],
+
+  // Sync everything public on the channel into the library.
+  // onProgress({step, steps, label, found}) is called as it goes.
+  // Returns {added, updated, total, summary} or {error, summary}.
+  async syncChannel(channelId, onProgress = () => {}) {
     const base = `https://www.youtube.com/channel/${channelId}`;
-    const found = [];
-    for (const [tab, kind] of [["videos", "video"], ["shorts", "video"], ["streams", "video"], ["playlists", "playlist"]]) {
-      try { found.push(...await this.scrapeTab(`${base}/${tab}`, kind)); } catch (e) { /* tab missing or blocked */ }
+    const attempt = async (credentials) => {
+      const found = [], summary = [];
+      for (const [i, [tab, kind, label]] of this.SYNC_TABS.entries()) {
+        onProgress({ step: i, steps: this.SYNC_TABS.length, label, found: found.length });
+        try {
+          const { items, note } = await this.scrapeTab(`${base}/${tab}`, kind, credentials,
+            n => onProgress({ step: i, steps: this.SYNC_TABS.length, label, found: found.length + n }));
+          found.push(...items);
+          summary.push(`${label} ${note}`);
+        } catch (e) { summary.push(`${label} error: ${e.message || e}`); }
+      }
+      return { found, summary };
+    };
+    let { found, summary } = await attempt("include");
+    if (!found.length) {
+      // Some browsers/cookie setups (e.g. Brave) return a different page when logged in – retry anonymously.
+      onProgress({ step: 0, steps: this.SYNC_TABS.length, label: "Retrying", found: 0 });
+      const second = await attempt("omit");
+      found = second.found;
+      summary = summary.concat(["(retry without cookies)"], second.summary);
     }
     if (!found.length) {
-      // Fall back to the RSS feed (latest 15) if the channel pages couldn't be read.
-      try { found.push(...await this.fetchFeed(channelId)); } catch (e) { /* ignore */ }
+      try { found = await this.fetchFeed(channelId); summary.push(`RSS feed ${found.length}`); }
+      catch (e) { summary.push(`RSS feed error: ${e.message || e}`); }
     }
+    onProgress({ step: this.SYNC_TABS.length, steps: this.SYNC_TABS.length, label: "Done", found: found.length });
+    const summaryText = summary.join(" · ");
+    if (!found.length) return { error: "Found no videos", summary: summaryText };
     const res = await this.mergeVideos(found);
-    await chrome.storage.local.set({ lastSync: { channelId, at: Date.now(), total: found.length } });
-    return { ...res, total: found.length };
+    await chrome.storage.local.set({ lastSync: { channelId, at: Date.now(), total: found.length, summary: summaryText } });
+    return { ...res, total: found.length, summary: summaryText };
   },
 
   async needsSync(channelId) {
     const { lastSync } = await chrome.storage.local.get("lastSync");
-    return !lastSync || lastSync.channelId !== channelId || Date.now() - lastSync.at > 24 * 3600 * 1000;
+    return !lastSync || !lastSync.total || lastSync.channelId !== channelId || Date.now() - lastSync.at > 24 * 3600 * 1000;
   },
 
   // ---------- related videos ----------

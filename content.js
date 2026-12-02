@@ -128,8 +128,15 @@
     P.videos = await M.getVideos();
     if (P.videos.length) P.current = currentVideo(P.videos);
     P.note = res?.error === "no-channel" ? "no-channel" : res?.error ? "failed" : "";
+    P.detail = res?.summary || res?.error || "";
     render(); position();
   }
+
+  // Live sync progress (published by the background worker) → progress bar in the picker.
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area !== "local" || !P) return;
+    if (changes.syncState) { P.sync = changes.syncState.newValue; if (P.loading) render(); }
+  });
 
   // On Studio, sync quietly in the background shortly after the page loads.
   if (location.hostname === "studio.youtube.com" && window === window.top) {
@@ -171,6 +178,9 @@
     .t { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
     .sub { font-size: 12px; color: #666; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .empty { padding: 14px 12px; color: #666; }
+    .bar { height: 6px; margin-top: 10px; border-radius: 3px; background: #e5e5e5; overflow: hidden; }
+    .bar i { display: block; height: 100%; background: #065fd4; transition: width .3s; }
+    .detail { margin-top: 8px; font-size: 11px; color: #888; word-break: break-word; }
     .foot { padding: 6px 12px; font-size: 12px; color: #777; border-top: 1px solid #eee; background: #fafafa; }
     @media (prefers-color-scheme: dark) {
       .box { background: #282828; color: #f1f1f1; border-color: #444; }
@@ -249,12 +259,24 @@
     if (!P.results.length) {
       const d = document.createElement("div");
       d.className = "empty";
-      d.textContent = P.loading ? "Syncing your channel… (first time only, a few seconds)"
-        : !P.videos.length && P.filter !== "snippet"
+      if (P.loading) {
+        const st = P.sync || {};
+        const pct = st.steps ? Math.round(100 * Math.min(1, (st.step + 0.5) / st.steps)) : 5;
+        d.textContent = `Syncing your channel… ${st.label ? st.label + " – " : ""}${st.found || 0} found`;
+        const bar = document.createElement("div"); bar.className = "bar";
+        const fill = document.createElement("i"); fill.style.width = pct + "%";
+        bar.appendChild(fill); d.appendChild(bar);
+      } else {
+        d.textContent = !P.videos.length && P.filter !== "snippet"
           ? (P.note === "no-channel"
               ? "Open YouTube Studio once so RippleLink can find your channel – it then syncs your videos automatically."
-              : "Couldn't load your channel's videos. Try again in a moment, or use the RippleLink toolbar icon → Sync my channel.")
+              : "Couldn't load your channel's videos. Use the RippleLink toolbar icon → Sync my channel to retry.")
           : P.query ? "No matches." : EMPTY[P.filter];
+        if (!P.videos.length && P.detail && P.filter !== "snippet") {
+          const det = document.createElement("div"); det.className = "detail"; det.textContent = "Details: " + P.detail;
+          d.appendChild(det);
+        }
+      }
       list.appendChild(d);
       return;
     }

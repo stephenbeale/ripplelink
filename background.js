@@ -34,10 +34,18 @@ chrome.commands.onCommand.addListener(async (command, tab) => {
 
 // Channel sync runs here (content scripts on Studio can't fetch youtube.com cross-origin).
 // One sync at a time; callers share the running one.
+// Progress is published in storage (syncState) so the popup and picker can show a bar.
 let running = null;
 function sync(channelId) {
   if (!running) {
-    running = MVL.syncChannel(channelId).finally(() => { running = null; });
+    const set = (s) => chrome.storage.local.set({ syncState: { channelId, running: true, ...s } });
+    running = MVL.syncChannel(channelId, p => set(p))
+      .catch(e => ({ error: String(e.message || e) }))
+      .then(async res => {
+        await chrome.storage.local.set({ syncState: { channelId, running: false, at: Date.now(), ...res } });
+        return res;
+      })
+      .finally(() => { running = null; });
   }
   return running;
 }
