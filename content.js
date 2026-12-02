@@ -364,6 +364,8 @@
   function trigger(erase = 0) {
     if (Date.now() - lastOpen < 300) return; // de-dupe browser shortcut vs fallback key listener
     lastOpen = Date.now();
+    // After the extension is reloaded/updated, scripts left in already-open tabs lose their connection.
+    if (!chrome.runtime?.id) { toast("RippleLink was updated – <b>refresh this page (F5)</b> to use it here."); return; }
     const el = deepActive();
     if (!isEditable(el)) { toast("Click into a comment or description box first, then press <b>Ctrl+Shift+K</b>."); return; }
     openPicker(el, erase);
